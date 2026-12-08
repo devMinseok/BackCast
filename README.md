@@ -1,143 +1,209 @@
+<div align="center">
+
 # BackCast
 
-> **Distill investment mental models from YouTube creators, backtest their historical calls against real market data, and convene calibrated Investment Committees.**
+**Turn YouTube finance creators into empirically backtested, calibrated Investment Committees.**
 
-Most "YouTube AI chatbots" dump raw transcripts into a vector database and ask an LLM to mimic a creator's tone. In investing, naive RAG fails because:
-1. **Temporal decay**: A bullish call in a 2022 rate-hiking drawdown means something completely different in a 2026 risk-on rally.
-2. **Noise & hedging**: Finance videos mix intros, commentary, and vague hedging with genuine conviction.
-3. **Zero accountability**: Imitating a creator without checking whether their historical calls actually beat a benchmark amplifies confirmation bias.
+[![CI](https://github.com/devMinseok/BackCast/actions/workflows/ci.yml/badge.svg)](https://github.com/devMinseok/BackCast/actions/workflows/ci.yml)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776ab.svg)](https://www.python.org/downloads/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-22c55e.svg)](LICENSE)
+[![Zero-Infra](https://img.shields.io/badge/infra-local%20SQLite%20%2B%20uv-38bdf8.svg)](#10-second-offline-quickstart)
 
-**BackCast** treats finance creators as testable investment frameworks instead of chat transcripts:
+**English** · [한국어](README.ko.md)
 
-```text
-YouTube Videos ──▶ Ingest (+ Publish-Date Market Regime)
-                      │
-                      ▼
-                   Distill (4-Layer Structured Playbook + Dated Claims w/ Timestamps)
-                      │
-                      ├──▶ Verify (Backtest T+30/90/180/365d Returns, Alpha, Max DD, Blind Spots)
-                      │        └──▶ Standalone Interactive HTML Scorecard (zero-CDN)
-                      │
-                      └──▶ Advise (Live Fundamentals + Checklist Scoring + Calibration + Red Team)
-```
+</div>
 
 ---
 
-## Key Features
+Most "YouTube AI chatbots" dump raw transcripts into a vector database and ask an LLM to mimic a creator's tone. In real investing, naive RAG fails because **market regimes change**, **channels mix signal with vlogs/hype**, and **imitating a creator without measuring whether their past calls beat a benchmark amplifies confirmation bias**.
 
-- **Zero-Infra, Local-First**: Runs entirely via Python (`uv`) + SQLite. No Docker, Postgres, or hosted backend required.
-- **4-Layer Knowledge Distillation**: Extracts citation-grounded **Heuristics**, **Stock Evaluation Checklists**, **Dated Claims** (with catalysts & invalidation conditions), and **Cognitive Style/Biases**.
-- **Human-in-the-Loop Artifacts**: Outputs clean, editable `playbook.md`, `checklist.yaml`, `claims.jsonl`, and `scorecard.json` in your local git-ignored workspace.
-- **Empirical Backtesting & Calibration**: Measures `30d / 90d / 180d / 365d` returns, direction-adjusted alpha vs. benchmark (`SPY`), max drawdown, and breaks down accuracy by **stance** and **market regime**. Automatically feeds empirical blind spots into advisory prompts.
-- **Multi-Persona Investment Committee + Red Team**: Combine contrasting creators (e.g., Value + Macro) grounded in live ticker fundamentals, plus an independent Devil's Advocate pre-mortem.
-- **Pluggable Market Data Architecture**: Ships with US equities/ETFs (`yfinance` + SQLite cache) and exposes a `MarketDataProvider` protocol + Python `entry_points` so contributors can easily add Korea (`KRX`), Crypto, Japan, or custom data feeds via PR.
-- **Resumable & Cost-Aware**: SQLite checkpoints skip already-processed videos, and `backcast distill --dry-run` estimates token usage and API cost before making a single LLM call.
-- **Model-Agnostic (BYOK)**: Powered by `LiteLLM` — works with Gemini, OpenAI, Anthropic, or local Ollama models.
+**BackCast** treats investing creators as **testable decision frameworks**:
+
+1. **AI Triage** filters a channel's catalog *before* downloading transcripts—skipping vlogs, promos, and Shorts.
+2. **4-Layer Distillation** extracts citation-grounded mental models, weighted stock checklists, dated calls, and cognitive biases into human-editable Markdown & YAML.
+3. **Empirical Backtesting** scores every historical call across `30d / 90d / 180d / 365d` against real market prices and benchmark alpha—surfacing each creator's true strengths and blind spots.
+4. **Calibrated Investment Committee** scores live tickers using multiple contrasting personas + a Devil's Advocate **Red Team** pre-mortem.
+
+<p align="center">
+  <img src="docs/assets/scorecard-preview.png" alt="BackCast Standalone HTML Creator Verification Scorecard" width="100%" />
+  <br />
+  <sub><em>Zero-CDN interactive HTML scorecard generated offline by <code>uv run backcast demo</code>.</em></sub>
+</p>
 
 ---
 
-## 10-Second Offline Quickstart (No API Key Needed)
+## 10-Second Offline Quickstart
 
-Try the entire pipeline end-to-end with two synthetic creators (`Value Hawk` and `Macro Pulse`) and deterministic market series:
+No API keys, no Docker, no YouTube scraping needed. Run the built-in synthetic demo to exercise the full pipeline (`distill → verify → report.html → Investment Committee`) in under 2 seconds:
 
 ```bash
-# Install dependencies with uv
+git clone https://github.com/devMinseok/BackCast.git && cd BackCast
 uv sync --extra dev
-
-# Run the offline end-to-end synthetic demo (generates HTML scorecards + NVDA IC memo)
-uv run backcast demo
-
-# Or automatically open the standalone HTML scorecard in your browser
 uv run backcast demo --open
+```
+
+<details>
+<summary><strong>Preview real output generated by <code>uv run backcast demo</code> (NVDA Investment Committee Memo)</strong></summary>
+
+```markdown
+# BackCast Investment Committee Memo — NVDA (US)
+
+- Live Snapshot: Price=$145.20 | Fwd P/E=33.8x | Rev Growth=+68.4% | Margin=55.2% | 90d Ret=+14.8%
+- Market Regime: Date=2026-01-15 | Regime=risk_on | SPY=608.00 | 90dRet=+6.1% | VIX=16.4 | US10Y=4.35%
+
+## Executive Synthesis
+The committee splits along a classic Valuation vs. Cycle-Momentum axis: Macro Pulse is
+high-conviction Bullish (5.00/5.00) on intact 68% top-line acceleration in a risk-on regime,
+while Value Hawk is Neutral (4.00/5.00), praising elite FCF ($61.5B) but warning on 33.8x
+forward P/E sensitivity. Notably, empirical calibration reminds us Value Hawk previously
+underestimated NVDA's capex cycle, whereas Macro Pulse can overlook late-cycle drawdown risk.
+
+### Value Hawk Research — NEUTRAL (Checklist Score: 4.00 / 5.00)
+> Calibration Note: Historical backtest shows Value Hawk excels on quality value picks and
+> avoiding traps, but previously missed upside on NVDA by anchoring strictly on hardware multiples.
+
+| ID  | Criterion                                   | Score | Grounded Evidence |
+|-----|---------------------------------------------|------:|-------------------|
+| CK1 | Free Cash Flow Margin & Capital Discipline  |   5/5 | 55.2% profit margin and $61.5B FCF |
+| CK2 | Margin of Safety vs Forward Earnings        |   2/5 | Forward P/E 33.8x and P/S 27.5x leave thin buffer |
+| CK3 | Balance Sheet Strength & ROIC Durability    |   5/5 | Debt/Equity 17.2% and ROE 112.0% |
+
+## Red Team (Devil's Advocate)
+- Pre-Mortem (-40% in 12 Months): Two major cloud buyers announce a 12-month AI infrastructure
+  digestion pause to prove software monetization; revenue growth slows from 68% to 15% and
+  forward P/E compresses from 34x to 20x.
+```
+
+</details>
+
+---
+
+## Why BackCast vs. Naive YouTube RAG?
+
+| Dimension | Naive YouTube RAG Chatbot | **BackCast** |
+|---|---|---|
+| **Video Selection** | Scrapes every vlog, Q&A, promo & Short blindly | **2-Stage AI Triage** filters metadata in batches before fetching transcripts |
+| **Temporal Context** | Mixes 2022 bear-market calls with 2026 rallies | Tags publish-date **Market Regime** (`SPY` momentum, `VIX`, US 10Y yield) |
+| **Accountability** | Zero verification of past accuracy | **Empirical Backtester** (`30/90/180/365d` returns, directional alpha, Max DD) |
+| **Bias Mitigation** | Single-creator confirmation-bias echo chamber | **Multi-Persona IC** + empirical blind-spot warnings + **Red Team Pre-Mortem** |
+| **Human Control** | Opaque vector DB chunks | Editable `playbook.md`, `checklist.yaml`, `triage.yaml` + clickable `@timestamp` citations |
+| **Infra & Cost** | Vector DB + Docker + runaway token bills | **Local SQLite** checkpoints, resumable runs, and `--dry-run` USD cost estimates |
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    YT["YouTube Channel / Playlist"] --> Scan["0. Fast Metadata Scan"]
+    Scan --> Triage["1. AI Batch Triage<br/>Keep high-signal videos only"]
+    Triage --> Ingest["2. Ingest<br/>Transcripts + Publish-Date<br/>Market Regime Snapshot"]
+    Ingest --> DB[("Local SQLite<br/>Checkpoints & Price Cache")]
+    DB --> Distill["3. 4-Layer Distillation<br/>Heuristics / Checklist /<br/>Dated Claims / Style"]
+    Distill --> Files["Editable Artifacts<br/>playbook.md, checklist.yaml,<br/>claims.jsonl"]
+    Files --> Verify["4. Backtest Verifier<br/>30/90/180/365d Returns,<br/>Alpha & Blind Spots"]
+    Verify --> Report["scorecard.json +<br/>Standalone report.html"]
+    Market["Pluggable Market Providers<br/>(Default: US / YahooFinance)<br/>PR-extensible via entry_points"] --> Ingest
+    Market --> Verify
+    Market --> Advise
+    Files --> Advise["5. Investment Committee<br/>Live Fundamentals + Checklist<br/>Calibration + Red Team"]
+    Report --> Advise
 ```
 
 ---
 
 ## Real-World Workflow
 
-### 1. Configure your LLM API key
+### 1. Configure any LLM provider (BYOK via LiteLLM)
 ```bash
 cp .env.example .env
-# Set GEMINI_API_KEY, OPENAI_API_KEY, or ANTHROPIC_API_KEY in .env
+# Supports Gemini, OpenAI, Anthropic, or local free Ollama (e.g. ollama/qwen2.5:14b)
 ```
 
 ### 2. AI-triage & ingest only relevant investing videos
-Instead of blindly scraping every vlog, short, or Q&A on a channel, BackCast supports a **2-stage AI triage funnel** that scans titles/metadata first and downloads transcripts only for high-signal videos:
-
 ```bash
-# Option A: Preview AI selection first (writes editable workspace/channels/my_creator/triage.yaml)
+# Preview AI triage cost & decisions (saves auditable workspace/channels/<slug>/triage.yaml)
 uv run backcast triage "https://www.youtube.com/@some_channel/videos" \
-  --slug my_creator \
+  --slug value_ch \
   --scan-limit 150 \
   --limit 30 \
-  --topic "US equity analysis, valuation frameworks, and macro outlook"
-uv run backcast ingest --slug my_creator --from-triage
+  --topic "US equity valuation, business moats, and macro cycles"
 
-# Option B: One-command AI triage + ingest
-uv run backcast ingest "https://www.youtube.com/@some_channel/videos" \
-  --slug my_creator \
-  --triage \
-  --scan-limit 150 \
-  --limit 30
+# Download transcripts & publish-date market regimes ONLY for kept videos
+uv run backcast ingest --slug value_ch --from-triage
+
+# Or run triage + ingest in one command
+uv run backcast ingest "https://www.youtube.com/@another_channel/videos" \
+  --slug macro_ch --triage --scan-limit 150 --limit 30
 ```
-Each selected video is saved to local SQLite along with timestamped transcripts and the **market regime snapshot on its publish date** (`SPY` momentum, `VIX`, US 10Y yield).
 
 ### 3. Preview cost & distill the 4-layer playbook
 ```bash
-# Check estimated token count & cost first
-uv run backcast distill my_creator --dry-run
-
-# Run resumable distillation
-uv run backcast distill my_creator --model gemini/gemini-2.5-flash
+uv run backcast distill value_ch --dry-run
+uv run backcast distill value_ch --model gemini/gemini-2.5-flash
 ```
-Editable outputs are written to `./workspace/channels/my_creator/`:
-- `playbook.md` — Readable mental models with clickable YouTube timestamp citations
-- `checklist.yaml` — Weighted scoring rubric (edit directly to customize your persona!)
-- `claims.jsonl` — Structured historical calls ready for backtesting
+Generates human-editable artifacts in `./workspace/channels/value_ch/`:
+- `playbook.md` — Mental models with clickable YouTube `@timestamp` citations
+- `checklist.yaml` — Weighted scoring rubric (edit weights or criteria directly!)
+- `claims.jsonl` — Structured dated claims with catalysts & invalidation triggers
 
 ### 4. Backtest historical calls & generate HTML scorecard
 ```bash
-uv run backcast verify my_creator --horizon 90 --report --open
+uv run backcast verify value_ch --horizon 90 --report --open
 ```
-Generates `scorecard.json` and a zero-CDN interactive `report.html` showing hit rates, alpha, regime breakdowns, blind spots, and a filterable calls ledger.
 
-### 5. Convene a calibrated Investment Committee
+### 5. Convene a multi-persona Investment Committee + Red Team
 ```bash
 uv run backcast advise NVDA \
-  --personas value_channel,macro_channel \
+  --personas value_ch,macro_ch \
   --redteam \
   --out ./workspace/nvda_memo.md
 ```
 
 ---
 
-## Extending Markets (PR-Friendly Plugin System)
+## Backtesting Methodology & Rigor
 
-List installed market data providers:
-```bash
-uv run backcast providers
-```
+- **Zero Look-Ahead Entry**: Entry price uses the publish date's close (or the next trading day within 7 days for weekends/holidays).
+- **No Future Leakage**: Forward horizons whose exit dates have not yet passed are explicitly labeled `pending` and excluded from hit-rate denominators.
+- **Direction-Adjusted Alpha**:
+  - `bullish` calls: `Alpha = Asset Return − Benchmark Return` (`hit` if `Asset Return > 0`)
+  - `bearish` / `avoid` calls: `Alpha = Benchmark Return − Asset Return` (`hit` if `Asset Return < 0`)
+- **Adverse Excursion (Max DD)**: Tracks peak-to-trough drawdown for bullish calls and worst adverse rally for bearish/avoid calls inside each holding window.
+- **Deterministic Score Math**: Checklist weighted scores in Investment Committee reports are recomputed in Python rather than trusting LLM arithmetic.
 
-Want to add **Korea (KRX/DART)**, **Crypto (CCXT)**, **Japan**, or **Europe**? BackCast discovers providers via the `backcast.market_providers` entry-point group and ships a shared provider contract test suite. See [CONTRIBUTING.md](CONTRIBUTING.md) for a step-by-step guide.
+---
+
+## Pluggable Market Data Providers (PRs Welcome!)
+
+BackCast isolates market data behind the `MarketDataProvider` protocol and discovers plugins via Python `entry_points` (`backcast.market_providers`). Check installed providers with `uv run backcast providers`.
+
+| Market | Provider | Status | Default Benchmark |
+|---|---|---|---|
+| **US Equities / ETFs** | `us_yahoo` | Built-in (SQLite cached) | `SPY` |
+| **Korea (KRX / DART)** | `kr_pykrx` | **PR Welcome** | `KOSPI` |
+| **Crypto** | `crypto_ccxt` | **PR Welcome** | `BTC-USD` |
+| **Japan / Europe** | `jp_*` / `eu_*` | **PR Welcome** | `EWJ` / `VGK` |
+
+Adding a new market takes one module under `src/backcast/market/providers/` plus passing the shared contract test suite (`tests/market/test_provider_contract.py`). See [CONTRIBUTING.md](CONTRIBUTING.md) for the step-by-step guide.
 
 ---
 
 ## Roadmap
 
-- **v0.1 (Current)**: CLI-first pipeline (`ingest → distill → verify → advise`), pluggable US market provider, SQLite checkpoints, `--dry-run` cost guardrails, standalone HTML scorecard, synthetic demo.
-- **v0.2 (Planned)**:
-  - `backcast eval`: Time-split holdout evaluation measuring persona prediction fidelity against unseen creator videos.
-  - `backcast mcp`: Built-in MCP server exposing calibrated personas & scorecards to Claude Desktop, Cursor, and Antigravity.
-  - Multimodal chart/slide keyframe extraction (VLM OCR for on-screen valuation tables).
-  - Optional local Web UI dashboard.
-  - Community market providers (KRX, Crypto, EU/JP).
+- **v0.1 (Released)**: 2-stage AI video triage, resumable 4-layer distillation, `--dry-run` cost guardrails, US market backtester, zero-CDN HTML scorecard, multi-persona IC + Red Team, offline synthetic demo.
+- **v0.2 (Next)**:
+  - `backcast mcp`: Native MCP server for Claude Desktop & Claude Code (use your existing Claude subscription with zero extra API keys).
+  - `backcast eval`: Time-split holdout evaluation measuring persona fidelity against unseen creator videos.
+  - Multimodal keyframe OCR for on-screen charts and valuation tables.
+  - Community market data providers (KRX, Crypto, JP/EU).
 
 ---
 
 ## Legal, Copyright & Financial Disclaimer
 
-- **Not Financial Advice**: BackCast is an open-source research, backtesting, and educational tool. Nothing produced by this software constitutes investment, financial, legal, or tax advice.
-- **Engine Only / Local Data Isolation**: This repository contains only the software engine and synthetic demo fixtures. Users run ingestion locally under their own API keys and are responsible for complying with YouTube Terms of Service, data provider terms, and applicable copyright/publicity laws. Never commit scraped creator transcripts or real creator scorecards to this repository.
+- **Not Financial Advice**: BackCast is an open-source research, historical backtesting, and educational tool. Past creator accuracy does not guarantee future performance, and nothing generated by BackCast constitutes financial, investment, legal, or tax advice.
+- **Engine Only / Local Data Isolation**: This repository contains only the software engine, schemas, tests, and synthetic demo fixtures. Scraped transcripts, extracted playbooks, and real scorecards stay strictly in git-ignored local workspaces (`workspace/`). Users are responsible for complying with YouTube Terms of Service, data provider terms, and applicable copyright/publicity laws.
 
 ## License
 
