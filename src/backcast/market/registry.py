@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from importlib.metadata import entry_points
 
 from backcast.market.base import MarketDataProvider
@@ -11,6 +12,26 @@ from backcast.storage.checkpoint import CheckpointStore
 logger = logging.getLogger(__name__)
 
 ENTRY_POINT_GROUP = "backcast.market_providers"
+
+_KR_HINT_RE = re.compile(r"^(KRX:|KOSPI:|KOSDAQ:)?\d{6}(\.(KS|KQ))?$", re.IGNORECASE)
+_KR_KEYWORDS = {"KOSPI", "KOSDAQ", "^KS11", "^KQ11", "코스피", "코스닥"}
+_FX_KEYWORDS = {"KRW=X", "USDKRW", "USD/KRW", "원달러", "원/달러", "환율", "DX-Y.NYB", "DXY"}
+_COMMODITY_KEYWORDS = {"GC=F", "SI=F", "CL=F", "GOLD", "SILVER", "OIL", "WTI", "금", "은", "원유"}
+
+
+def infer_market_for_ticker(raw_ticker: str | None, explicit_market: str = "US") -> str:
+    """Infer market code when a ticker clearly belongs to KR, FX, or COMMODITY."""
+    if not raw_ticker:
+        return explicit_market.upper()
+    raw = raw_ticker.strip()
+    upper = raw.upper().lstrip("$")
+    if _KR_HINT_RE.match(upper) or raw in _KR_KEYWORDS or upper in _KR_KEYWORDS:
+        return "KR"
+    if raw in _FX_KEYWORDS or upper in _FX_KEYWORDS or upper.endswith("=X"):
+        return "FX"
+    if raw in _COMMODITY_KEYWORDS or upper in _COMMODITY_KEYWORDS or upper.endswith("=F"):
+        return "COMMODITY"
+    return explicit_market.upper()
 
 
 class MarketProviderRegistry:
@@ -57,11 +78,13 @@ class MarketProviderRegistry:
         cache: CheckpointStore | None = None,
         discover_plugins: bool = True,
     ) -> MarketProviderRegistry:
-        """Build registry with built-in US Yahoo provider + any installed entry-point plugins."""
+        """Build registry with built-in US/Macro & KR Yahoo providers + entry-point plugins."""
+        from backcast.market.providers.kr_yahoo import KoreaYahooProvider
         from backcast.market.providers.yahoo import YahooFinanceProvider
 
         registry = cls()
         registry.register(YahooFinanceProvider(cache=cache))
+        registry.register(KoreaYahooProvider(cache=cache))
 
         if discover_plugins:
             for ep in entry_points(group=ENTRY_POINT_GROUP):

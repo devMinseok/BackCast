@@ -9,7 +9,9 @@ from pydantic import BaseModel, Field
 
 from backcast.models.video import Citation
 
-Stance = Literal["bullish", "bearish", "neutral", "avoid"]
+Stance = Literal["bullish", "bearish", "neutral", "avoid", "conditional"]
+DirectionalStance = Literal["bullish", "bearish", "avoid"]
+ConditionStatus = Literal["untriggered", "triggered", "invalidated", "unknown"]
 TimeHorizon = Literal["short_term", "medium_term", "long_term", "unspecified"]
 ChecklistCategory = Literal[
     "macro",
@@ -62,6 +64,22 @@ class DatedClaim(BaseModel):
     conviction: Literal["low", "medium", "high"] = "medium"
     horizon: TimeHorizon = "medium_term"
     thesis: str
+    trigger_condition: str | None = Field(
+        default=None,
+        description="For stance='conditional': observable macro/price trigger (e.g. 'Fed cuts rates').",
+    )
+    expected_direction: DirectionalStance | None = Field(
+        default=None,
+        description="For stance='conditional': expected directional stance once triggered.",
+    )
+    condition_status: ConditionStatus = Field(
+        default="unknown",
+        description="Lifecycle state of a conditional claim's trigger.",
+    )
+    triggered_at: date | None = Field(
+        default=None,
+        description="Date when the conditional trigger was observed as met (starts backtest window).",
+    )
     catalysts: list[str] = Field(default_factory=list)
     invalidation_conditions: list[str] = Field(default_factory=list)
     regime_at_claim: str = "unknown"

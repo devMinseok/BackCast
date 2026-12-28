@@ -364,6 +364,13 @@ def ingest(
     force: Annotated[
         bool, typer.Option("--force", help="Re-fetch videos already in SQLite cache.")
     ] = False,
+    auto_resume: Annotated[
+        bool,
+        typer.Option(
+            "--auto-resume",
+            help="Automatically sleep across 24h daily cap / cooldown windows until queue finishes.",
+        ),
+    ] = False,
     workspace: Annotated[
         Path | None, typer.Option("--workspace", "-w", help="Local workspace path.")
     ] = None,
@@ -390,6 +397,7 @@ def ingest(
                 languages=lang_list,
                 attach_regime=attach_regime,
                 force=force,
+                auto_resume=auto_resume,
             )
     elif ai_triage:
         assert url is not None
@@ -445,6 +453,16 @@ def ingest(
             border_style="cyan",
         )
     )
+    if summary.stopped_reason:
+        next_note = (
+            f" Next slot: {summary.next_available_at.isoformat()}."
+            if summary.next_available_at
+            else ""
+        )
+        console.print(
+            f"[yellow]Stopped early: {summary.stopped_reason}.{next_note} "
+            "Re-run with --from-triage --auto-resume to continue automatically.[/yellow]"
+        )
 
 
 @app.command()
@@ -513,8 +531,33 @@ def distill(
 def verify(
     slug: Annotated[str, typer.Argument(help="Distilled channel slug.")],
     horizon: Annotated[
-        int, typer.Option("--horizon", help="Primary evaluation horizon in calendar days.")
+        int, typer.Option("--horizon", help="Default evaluation horizon in calendar days.")
     ] = 90,
+    hit_mode: Annotated[
+        str,
+        typer.Option("--hit-mode", help="Hit criterion: 'alpha' (beat benchmark) or 'direction'."),
+    ] = "alpha",
+    entry_lag: Annotated[
+        int,
+        typer.Option(
+            "--entry-lag", min=0, help="Days after publish date for entry close (default: T+1)."
+        ),
+    ] = 1,
+    min_sample: Annotated[
+        int,
+        typer.Option(
+            "--min-sample",
+            min=1,
+            help="Minimum verified calls before claiming strengths/blind spots.",
+        ),
+    ] = 5,
+    fixed_horizon: Annotated[
+        bool,
+        typer.Option(
+            "--fixed-horizon",
+            help="Score all claims at --horizon instead of matching each claim's timeframe.",
+        ),
+    ] = False,
     report: Annotated[
         bool, typer.Option("--report/--no-report", help="Generate standalone HTML scorecard.")
     ] = True,
@@ -526,6 +569,8 @@ def verify(
     ] = None,
 ) -> None:
     """Backtest historical DatedClaims against real market prices and build a calibration scorecard."""
+    if hit_mode not in {"alpha", "direction"}:
+        raise typer.BadParameter("--hit-mode must be 'alpha' or 'direction'.")
     settings, _, ws, registry = _load_runtime(workspace=workspace)
     persona = ws.load_persona(slug)
     claims = ws.load_claims(slug)
@@ -534,6 +579,10 @@ def verify(
         market_registry=registry,
         horizons_days=settings.horizons_days,
         primary_horizon_days=horizon,
+        use_claim_horizon=not fixed_horizon,
+        entry_lag_days=entry_lag,
+        hit_mode="direction" if hit_mode == "direction" else "alpha",
+        min_sample_size=min_sample,
     )
     with console.status(f"[bold cyan]Backtesting {len(claims)} claim(s) for '{slug}'..."):
         scorecard = verifier.verify_channel(slug, persona.display_name, claims)
@@ -543,19 +592,16 @@ def verify(
             rpath = ws.report_path(slug)
             render_scorecard_html(persona, scorecard, claims, output_path=rpath)
 
-    primary = scorecard.by_horizon.get(scorecard.primary_horizon_days)
-    hit_str = (
-        f"{primary.hit_rate_pct:.1f}%" if primary and primary.hit_rate_pct is not None else "N/A"
-    )
-    alpha_str = (
-        f"{primary.avg_alpha_pct:+.2f}%" if primary and primary.avg_alpha_pct is not None else "N/A"
-    )
+    primary = scorecard.overall_primary
+    hit_str = f"{primary.hit_rate_pct:.1f}%" if primary.hit_rate_pct is not None else "N/A"
+    alpha_str = f"{primary.avg_alpha_pct:+.2f}%" if primary.avg_alpha_pct is not None else "N/A"
 
     body = (
         f"Verified Calls: {scorecard.verified_claims} / {scorecard.directional_claims} directional "
-        f"(Pending: {scorecard.pending_claims}, Unverifiable: {scorecard.unverifiable_claims})\n"
-        f"{scorecard.primary_horizon_days}d Hit Rate: [bold]{hit_str}[/bold] | "
-        f"Avg Alpha: [bold]{alpha_str}[/bold]\n"
+        f"(Conditional: {scorecard.conditional_claims}, Pending: {scorecard.pending_claims}, "
+        f"Unverifiable: {scorecard.unverifiable_claims})\n"
+        f"Mode: {scorecard.hit_mode} | Entry: T+{scorecard.entry_lag_days}d | "
+        f"Hit Rate: [bold]{hit_str}[/bold] | Avg Alpha: [bold]{alpha_str}[/bold]\n"
         f"Calibration: {scorecard.calibration_guidance}\n"
         f"Scorecard JSON: [green]{sc_path}[/green]"
     )
@@ -568,6 +614,38 @@ def verify(
 
     if open_report and rpath is not None:
         webbrowser.open(rpath.resolve().as_uri())
+
+
+@app.command("audit-citations")
+def audit_citations_cmd(
+    slug: Annotated[str, typer.Argument(help="Distilled channel slug.")],
+    extractor: Annotated[
+        str, typer.Option("--extractor", help="Extractor/model tag stored in SQLite.")
+    ] = "mcp/claude",
+    workspace: Annotated[
+        Path | None, typer.Option("--workspace", "-w", help="Local workspace path.")
+    ] = None,
+) -> None:
+    """Verify all stored extraction quotes & timestamps against actual video transcripts."""
+    from backcast.mcp.service import BackCastMCPService
+
+    svc = BackCastMCPService(workspace=workspace)
+    res = svc.audit_citations(slug, extractor_tag=extractor)
+    console.print(
+        Panel(
+            f"Channel: [cyan]{res['channel_slug']}[/cyan] | Videos Checked: {res['videos_checked']}\n"
+            f"Verified Citations: [green]{res['verified_count']}[/green] / {res['total_citations']} "
+            f"({res['grounding_rate_pct']:.1f}%) | Unverified: [red]{res['unverified_count']}[/red]",
+            title="Citation Grounding Audit",
+            border_style="green" if res["unverified_count"] == 0 else "yellow",
+        )
+    )
+    for issue in res["issues"][:20]:
+        console.print(
+            f"  [red]- [{issue['item_type']}:{issue['item_id']}][/red] "
+            f"{issue['video_id']}@{int(issue['claimed_timestamp_sec'])}s: {issue['issue']} "
+            f'("{issue["quote"][:70]}")'
+        )
 
 
 @app.command()
@@ -611,6 +689,30 @@ def advise(
         console.print(f"[green]Saved committee memo to {out}[/green]")
     else:
         console.print(md)
+
+
+@app.command()
+def mcp(
+    transport: Annotated[
+        str,
+        typer.Option("--transport", help="MCP transport: stdio (default) or streamable-http."),
+    ] = "stdio",
+    workspace: Annotated[
+        Path | None, typer.Option("--workspace", "-w", help="Local workspace path.")
+    ] = None,
+) -> None:
+    """Start the BackCast MCP server for Claude Code, Claude Desktop, or other MCP hosts."""
+    from backcast.mcp.server import create_mcp_server
+
+    server = create_mcp_server(workspace=workspace)
+    if transport == "stdio":
+        server.run(transport="stdio")
+    elif transport == "streamable-http":
+        server.run(transport="streamable-http")
+    elif transport == "sse":
+        server.run(transport="sse")
+    else:
+        raise typer.BadParameter("transport must be one of: stdio, streamable-http, sse")
 
 
 def main() -> None:

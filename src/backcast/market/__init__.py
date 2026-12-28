@@ -6,7 +6,11 @@ from backcast.market.base import (
     find_price_on_or_after,
     find_price_on_or_before,
 )
-from backcast.market.registry import ENTRY_POINT_GROUP, MarketProviderRegistry
+from backcast.market.registry import (
+    ENTRY_POINT_GROUP,
+    MarketProviderRegistry,
+    infer_market_for_ticker,
+)
 
 __all__ = [
     "ENTRY_POINT_GROUP",
@@ -15,4 +19,5 @@ __all__ = [
     "classify_regime",
     "find_price_on_or_after",
     "find_price_on_or_before",
+    "infer_market_for_ticker",
 ]
