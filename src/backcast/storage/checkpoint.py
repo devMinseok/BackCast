@@ -50,6 +50,12 @@ CREATE TABLE IF NOT EXISTS triage_cache (
     updated_at TEXT NOT NULL,
     PRIMARY KEY (channel_slug, video_id, topic_key, model_name)
 );
+
+CREATE TABLE IF NOT EXISTS youtube_fetch_log (
+    attempted_at REAL NOT NULL,
+    video_id TEXT NOT NULL,
+    blocked INTEGER NOT NULL DEFAULT 0
+);
 """
 
 
@@ -119,6 +125,25 @@ class CheckpointStore:
                 "SELECT DISTINCT channel_slug FROM videos ORDER BY channel_slug ASC"
             ).fetchall()
         return [str(row["channel_slug"]) for row in rows]
+
+    # --- YouTube request log (pacing, daily cap, block cooldown) ---
+
+    def log_youtube_fetch(self, video_id: str, at: float, *, blocked: bool = False) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO youtube_fetch_log (attempted_at, video_id, blocked) VALUES (?, ?, ?)",
+                (at, video_id, int(blocked)),
+            )
+
+    def youtube_fetches_since(self, since: float) -> list[tuple[float, bool]]:
+        """Return (attempted_at, blocked) rows newer than `since`, oldest first."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT attempted_at, blocked FROM youtube_fetch_log "
+                "WHERE attempted_at > ? ORDER BY attempted_at ASC",
+                (since,),
+            ).fetchall()
+        return [(float(r["attempted_at"]), bool(r["blocked"])) for r in rows]
 
     # --- Per-video LLM extraction checkpoints ---
 
