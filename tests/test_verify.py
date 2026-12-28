@@ -86,6 +86,7 @@ def test_backtest_bullish_and_bearish_math() -> None:
         market_registry=registry,
         horizons_days=[30, 90],
         primary_horizon_days=90,
+        entry_lag_days=0,
         as_of=date(2025, 4, 5),
     )
     sc = verifier.verify_channel("ch", "Test Creator", claims)

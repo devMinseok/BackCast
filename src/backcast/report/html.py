@@ -106,28 +106,31 @@ _REPORT_TEMPLATE = """<!DOCTYPE html>
       </div>
     </div>
     <div class="subtitle">
-      Generated {{ scorecard.generated_at.strftime('%Y-%m-%d %H:%M UTC') }} · Primary Horizon: {{ scorecard.primary_horizon_days }}d
+      Generated {{ scorecard.generated_at.strftime('%Y-%m-%d %H:%M UTC') }} ·
+      Entry: T+{{ scorecard.entry_lag_days }}d ·
+      Hit Mode: {{ scorecard.hit_mode }} ·
+      Min Sample: n&ge;{{ scorecard.min_sample_size }}
     </div>
   </header>
 
-  {% set primary = scorecard.by_horizon.get(scorecard.primary_horizon_days) %}
+  {% set primary = scorecard.overall_primary if scorecard.overall_primary.evaluated_count > 0 else scorecard.by_horizon.get(scorecard.primary_horizon_days) %}
   <div class="grid-4">
     <div class="card">
-      <div class="kpi-label">{{ scorecard.primary_horizon_days }}D Hit Rate</div>
+      <div class="kpi-label">Horizon-Matched Hit Rate ({{ scorecard.hit_mode }})</div>
       <div class="kpi-value {% if primary and primary.hit_rate_pct is not none %}{% if primary.hit_rate_pct >= 55 %}pos{% elif primary.hit_rate_pct < 45 %}neg{% endif %}{% endif %}">
         {% if primary and primary.hit_rate_pct is not none %}{{ "%.1f"|format(primary.hit_rate_pct) }}%{% else %}N/A{% endif %}
       </div>
-      <div class="kpi-sub">{{ scorecard.verified_claims }} verified / {{ scorecard.directional_claims }} directional calls</div>
+      <div class="kpi-sub">{{ scorecard.verified_claims }} verified / {{ scorecard.directional_claims }} directional · {{ scorecard.conditional_claims }} conditional</div>
     </div>
     <div class="card">
-      <div class="kpi-label">{{ scorecard.primary_horizon_days }}D Avg Alpha vs Benchmark</div>
+      <div class="kpi-label">Avg Alpha vs Benchmark</div>
       <div class="kpi-value {% if primary and primary.avg_alpha_pct is not none %}{% if primary.avg_alpha_pct >= 0 %}pos{% else %}neg{% endif %}{% endif %}">
         {% if primary and primary.avg_alpha_pct is not none %}{{ "%+.2f"|format(primary.avg_alpha_pct) }}%{% else %}N/A{% endif %}
       </div>
       <div class="kpi-sub">Direction-adjusted excess return</div>
     </div>
     <div class="card">
-      <div class="kpi-label">{{ scorecard.primary_horizon_days }}D Avg Directional Return</div>
+      <div class="kpi-label">Avg Directional Return</div>
       <div class="kpi-value {% if primary and primary.avg_return_pct is not none %}{% if primary.avg_return_pct >= 0 %}pos{% else %}neg{% endif %}{% endif %}">
         {% if primary and primary.avg_return_pct is not none %}{{ "%+.2f"|format(primary.avg_return_pct) }}%{% else %}N/A{% endif %}
       </div>
@@ -232,6 +235,7 @@ _REPORT_TEMPLATE = """<!DOCTYPE html>
       <button class="filter-btn" onclick="filterCalls('hit', this)">Hits</button>
       <button class="filter-btn" onclick="filterCalls('miss', this)">Misses</button>
       <button class="filter-btn" onclick="filterCalls('pending', this)">Pending</button>
+      <button class="filter-btn" onclick="filterCalls('conditional_pending', this)">Conditional</button>
     </div>
     <div class="table-wrap">
       <table id="calls-table">
@@ -240,9 +244,10 @@ _REPORT_TEMPLATE = """<!DOCTYPE html>
             <th>Date</th>
             <th>Ticker</th>
             <th>Stance</th>
+            <th>Horizon</th>
             <th>Regime</th>
-            <th>Entry</th>
-            <th>{{ scorecard.primary_horizon_days }}d Ret</th>
+            <th>Entry (T+{{ scorecard.entry_lag_days }})</th>
+            <th>Ret</th>
             <th>Alpha</th>
             <th>Max DD</th>
             <th>Outcome</th>
@@ -253,10 +258,11 @@ _REPORT_TEMPLATE = """<!DOCTYPE html>
         {% for row in ledger_rows %}
           <tr data-outcome="{{ row.outcome }}">
             <td>{{ row.published_at }}</td>
-            <td><strong>{{ row.ticker }}</strong></td>
+            <td><strong>{{ row.ticker }}</strong> <span class="muted" style="font-size:11px;">{{ row.market }}</span></td>
             <td><span class="pill">{{ row.stance }}</span></td>
+            <td class="muted">{{ row.horizon_days }}d</td>
             <td class="muted">{{ row.regime }}</td>
-            <td>{% if row.entry_price is not none %}${{ "%.2f"|format(row.entry_price) }}{% else %}-{% endif %}</td>
+            <td>{% if row.entry_price is not none %}{{ "%.2f"|format(row.entry_price) }}{% else %}-{% endif %}</td>
             <td class="{% if row.ret is not none %}{% if row.ret >= 0 %}pos{% else %}neg{% endif %}{% endif %}">
               {% if row.ret is not none %}{{ "%+.1f"|format(row.ret) }}%{% else %}-{% endif %}
             </td>
@@ -265,12 +271,17 @@ _REPORT_TEMPLATE = """<!DOCTYPE html>
             </td>
             <td class="muted">{% if row.mdd is not none %}{{ "%.1f"|format(row.mdd) }}%{% else %}-{% endif %}</td>
             <td>
-              <span class="pill {% if row.outcome == 'hit' %}pill-hit{% elif row.outcome == 'miss' %}pill-miss{% elif row.outcome == 'pending' %}pill-pending{% endif %}">
+              <span class="pill {% if row.outcome == 'hit' %}pill-hit{% elif row.outcome == 'miss' %}pill-miss{% elif row.outcome in ['pending', 'conditional_pending'] %}pill-pending{% endif %}">
                 {{ row.outcome }}
               </span>
             </td>
             <td>
               <div>{{ row.thesis }}</div>
+              {% if row.trigger_condition %}
+                <div class="muted" style="font-size:12px;margin-top:2px;">
+                  <strong>Trigger:</strong> {{ row.trigger_condition }} &rarr; {{ row.expected_direction or 'n/a' }}
+                </div>
+              {% endif %}
               {% if row.source_url %}
                 <div class="muted" style="font-size:12px;margin-top:3px;">
                   <a href="{{ row.source_url }}" target="_blank" rel="noopener">Source @{{ row.timestamp_sec }}s</a>
@@ -380,18 +391,24 @@ def render_scorecard_html(
     ledger_rows = []
     for v in scorecard.verifications:
         claim = claims_by_id.get(v.claim_id)
-        perf = v.horizons.get(scorecard.primary_horizon_days)
+        perf = v.horizons.get(v.primary_horizon_days) or v.horizons.get(
+            scorecard.primary_horizon_days
+        )
         ledger_rows.append(
             {
                 "published_at": v.published_at.isoformat(),
                 "ticker": v.ticker or (claim.raw_mention if claim else "N/A"),
+                "market": v.market,
                 "stance": v.stance,
+                "horizon_days": v.primary_horizon_days,
                 "regime": v.regime_at_claim,
                 "entry_price": v.entry_price,
                 "ret": perf.asset_return_pct if perf else None,
                 "alpha": perf.alpha_pct if perf else None,
                 "mdd": perf.max_drawdown_pct if perf else None,
                 "outcome": v.primary_outcome,
+                "trigger_condition": v.trigger_condition,
+                "expected_direction": v.expected_direction,
                 "thesis": claim.thesis if claim else v.notes,
                 "source_url": claim.citation.youtube_url if claim else "",
                 "timestamp_sec": int(claim.citation.timestamp_sec) if claim else 0,

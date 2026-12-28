@@ -17,9 +17,12 @@ STRICT RULES:
 4. FOUR LAYERS TO EXTRACT:
    - `heuristics`: Timeless If-Then investing rules (mental models) the creator uses across market cycles.
    - `checklist_items`: Specific evaluation criteria the creator checks when analyzing a stock (with bullish_signal and red_flag).
-   - `claims`: Concrete point-in-time directional calls (bullish, bearish, neutral, avoid) on specific tickers/ETFs/assets.
-     - Always fill `ticker` with the canonical symbol if clearly identifiable (e.g. NVDA, AAPL, SPY, TLT), otherwise null.
-     - Set `market` to the asset's market code (default "US"; use "KR", "CRYPTO", etc. when appropriate).
+   - `claims`: Concrete point-in-time directional OR conditional calls on specific tickers/ETFs/indices/FX/commodities.
+     - Always fill `ticker` with the canonical symbol if identifiable (e.g. NVDA, SPY, 005930.KS, ^KS11, KRW=X, GC=F), otherwise null.
+     - Set `market` appropriately ("US", "KR", "FX", "COMMODITY").
+     - For conditional macro calls (e.g. "if Fed cuts rates, gold rallies" or "if USD/KRW breaks 1450, KOSPI falls"),
+       DO NOT discard them as `neutral` — use `stance: "conditional"`, set `trigger_condition`, and set `expected_direction` ("bullish"|"bearish"|"avoid").
+     - Set `horizon` accurately (`short_term` ~30d, `medium_term` ~90d, `long_term` ~365d) so long-term calls are not mis-scored at 90d.
      - Extract `catalysts` and `invalidation_conditions` ("what would prove this view wrong?").
    - `style_observations` & `detected_biases`: Recurring analytical habits or cognitive blind spots (e.g., optimism bias on high-multiple growth, macro-overweighting).
 5. Use concise, clean IDs like `h_<video_id>_1`, `c_<video_id>_1`, `cl_<video_id>_1`.

@@ -56,8 +56,8 @@ def test_synthetic_demo_end_to_end(tmp_path) -> None:
 
     assert vh_sc.verified_claims == 5
     assert mp_sc.verified_claims == 4
-    # Value Hawk: 4 hits (MSFT, SNOW avoid, GOOGL, INTC bear), 1 miss (NVDA bear) -> 80%
-    assert vh_sc.by_horizon[90].hit_rate_pct == 80.0
+    # Strict alpha scoring: Value Hawk's MSFT (+1.8% vs SPY +2.1%, negative alpha) is a miss -> 60% (3/5)
+    assert vh_sc.by_horizon[90].hit_rate_pct == 60.0
     # Macro Pulse: 3 hits (NVDA, MSFT, INTC bear), 1 miss (TLT bull) -> 75%
     assert mp_sc.by_horizon[90].hit_rate_pct == 75.0
 

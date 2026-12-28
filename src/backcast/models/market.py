@@ -33,10 +33,15 @@ class MarketRegimeSnapshot(BaseModel):
     benchmark_90d_return_pct: float | None = None
     vix: float | None = None
     us_10y_yield_pct: float | None = None
+    usdkrw: float | None = None
     regime_label: RegimeLabel = "unknown"
 
     def summary_line(self) -> str:
-        parts = [f"Date={self.as_of.isoformat()}", f"Regime={self.regime_label}"]
+        parts = [
+            f"Date={self.as_of.isoformat()}",
+            f"Market={self.market}",
+            f"Regime={self.regime_label}",
+        ]
         if self.benchmark_price is not None:
             parts.append(f"{self.benchmark_symbol}={self.benchmark_price:.2f}")
         if self.benchmark_90d_return_pct is not None:
@@ -45,6 +50,8 @@ class MarketRegimeSnapshot(BaseModel):
             parts.append(f"VIX={self.vix:.1f}")
         if self.us_10y_yield_pct is not None:
             parts.append(f"US10Y={self.us_10y_yield_pct:.2f}%")
+        if self.usdkrw is not None:
+            parts.append(f"USD/KRW={self.usdkrw:,.1f}")
         return " | ".join(parts)
 
 

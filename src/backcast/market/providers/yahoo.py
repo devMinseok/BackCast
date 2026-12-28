@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import logging
 import re
 from datetime import date, timedelta
@@ -17,7 +18,34 @@ from backcast.storage.checkpoint import CheckpointStore
 
 logger = logging.getLogger(__name__)
 
-_US_TICKER_RE = re.compile(r"^[A-Z^][A-Z0-9.\-]{0,9}$")
+_US_TICKER_RE = re.compile(r"^[A-Z^][A-Z0-9.\-=]{0,11}$")
+_KR_CODE_RE = re.compile(r"^\d{6}(\.(KS|KQ))?$")
+
+_GLOBAL_ALIASES: dict[str, str] = {
+    "GOLD": "GC=F",
+    "금": "GC=F",
+    "SILVER": "SI=F",
+    "은": "SI=F",
+    "OIL": "CL=F",
+    "WTI": "CL=F",
+    "원유": "CL=F",
+    "DXY": "DX-Y.NYB",
+    "달러인덱스": "DX-Y.NYB",
+    "USDKRW": "KRW=X",
+    "USD/KRW": "KRW=X",
+    "원달러": "KRW=X",
+    "원/달러": "KRW=X",
+    "환율": "KRW=X",
+    "BTC": "BTC-USD",
+    "BITCOIN": "BTC-USD",
+    "비트코인": "BTC-USD",
+    "ETH": "ETH-USD",
+    "SP500": "SPY",
+    "S&P500": "SPY",
+    "S&P 500": "SPY",
+    "NASDAQ": "QQQ",
+    "나스닥": "QQQ",
+}
 
 
 def _safe_float(value: Any) -> float | None:
@@ -36,7 +64,7 @@ class YahooFinanceProvider:
     """Default US equity/ETF/index MarketDataProvider using yfinance + optional SQLite cache."""
 
     name: str = "us_yahoo"
-    supported_markets: frozenset[str] = frozenset({"US"})
+    supported_markets: frozenset[str] = frozenset({"US", "FX", "COMMODITY", "MACRO"})
 
     def __init__(self, cache: CheckpointStore | None = None) -> None:
         self._cache = cache
@@ -44,16 +72,26 @@ class YahooFinanceProvider:
     def normalize_ticker(self, raw_ticker: str, market: str | None = None) -> str | None:
         if market is not None and market.upper() not in self.supported_markets:
             return None
-        cleaned = raw_ticker.strip().upper().lstrip("$")
-        if ":" in cleaned:
-            prefix, symbol = cleaned.split(":", 1)
-            if prefix in {"NASDAQ", "NYSE", "AMEX", "ARCA", "US"}:
-                cleaned = symbol.strip()
-        if not cleaned or not _US_TICKER_RE.match(cleaned):
+        raw = raw_ticker.strip()
+        upper = raw.upper().lstrip("$")
+        if raw in _GLOBAL_ALIASES:
+            return _GLOBAL_ALIASES[raw]
+        if upper in _GLOBAL_ALIASES:
+            return _GLOBAL_ALIASES[upper]
+        if ":" in upper:
+            prefix, symbol = upper.split(":", 1)
+            if prefix in {"NASDAQ", "NYSE", "AMEX", "ARCA", "US", "FX", "COMEX", "NYMEX"}:
+                upper = symbol.strip()
+        if _KR_CODE_RE.match(upper):
             return None
-        return cleaned
+        if not upper or not _US_TICKER_RE.match(upper):
+            return None
+        return upper
 
     def get_benchmark_symbol(self, market: str = "US") -> str:
+        code = market.upper()
+        if code == "FX":
+            return "DX-Y.NYB"
         return "SPY"
 
     def get_price_history(self, ticker: str, start: date, end: date) -> list[PricePoint]:
@@ -204,13 +242,24 @@ class YahooFinanceProvider:
         return points
 
 
-def _covers_range(points: list[PricePoint], start: date, end: date) -> bool:
-    """Heuristic check whether cached daily points adequately span [start, end]."""
+def _covers_range(
+    points: list[PricePoint],
+    start: date,
+    end: date,
+    *,
+    max_gap_days: int = 12,
+) -> bool:
+    """Verify cached daily points cover both endpoints AND contain no interior gaps."""
     if not points:
         return False
     first_dt = points[0].date
     last_dt = points[-1].date
-    return (first_dt - start).days <= 5 and (end - last_dt).days <= 5
+    if (first_dt - start).days > 5 or (end - last_dt).days > 5:
+        return False
+    for prev, curr in itertools.pairwise(points):
+        if (curr.date - prev.date).days > max_gap_days:
+            return False
+    return True
 
 
 def _trailing_return(points: list[PricePoint], as_of: date, days: int) -> float | None:

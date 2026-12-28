@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from backcast.distill.grounding import verify_extraction_citations
 from backcast.distill.prompts import (
     CONSOLIDATION_SYSTEM_PROMPT,
     PER_VIDEO_SYSTEM_PROMPT,
@@ -11,7 +12,7 @@ from backcast.distill.prompts import (
     build_per_video_user_prompt,
 )
 from backcast.llm.base import CostEstimate, LLMClient, LLMUsage, estimate_pipeline_cost
-from backcast.market.registry import MarketProviderRegistry
+from backcast.market.registry import MarketProviderRegistry, infer_market_for_ticker
 from backcast.models import DatedClaim, PersonaProfile, VideoExtractionResult, VideoRecord
 from backcast.storage.checkpoint import CheckpointStore
 from backcast.storage.workspace import WorkspaceManager
@@ -28,6 +29,8 @@ class DistillSummary:
     checklist_count: int
     claims_count: int
     usage: LLMUsage
+    verified_citations: int = 0
+    unverified_citations: int = 0
 
 
 class DistillPipeline:
@@ -85,6 +88,8 @@ class DistillPipeline:
         extractions: list[VideoExtractionResult] = []
         all_claims: list[DatedClaim] = []
         from_cache = 0
+        verified_cites = 0
+        unverified_cites = 0
 
         for video in videos:
             cached = (
@@ -98,6 +103,10 @@ class DistillPipeline:
             else:
                 extraction = self._extract_video(video)
                 self.store.save_extraction(channel_slug, video.video_id, self.llm.model, extraction)
+
+            g_report = verify_extraction_citations(extraction, video)
+            verified_cites += g_report.verified_count
+            unverified_cites += g_report.unverified_count
 
             extractions.append(extraction)
             for claim in extraction.claims:
@@ -126,6 +135,8 @@ class DistillPipeline:
             checklist_count=len(persona.checklist),
             claims_count=len(all_claims),
             usage=self.llm.usage_summary(),
+            verified_citations=verified_cites,
+            unverified_citations=unverified_cites,
         )
         return persona, all_claims, summary
 
@@ -137,13 +148,15 @@ class DistillPipeline:
         )
 
     def _normalize_claim(self, claim: DatedClaim, video: VideoRecord) -> DatedClaim:
-        """Ensure temporal metadata, regime tag, and canonical ticker symbol are consistent."""
+        """Ensure temporal metadata, regime tag, market code, and canonical ticker symbol are consistent."""
+        inferred_market = infer_market_for_ticker(claim.ticker, claim.market)
         updated = claim.model_copy(
             update={
                 "channel_slug": video.channel_slug,
                 "video_id": video.video_id,
                 "video_title": claim.video_title or video.title,
                 "published_at": video.published_at,
+                "market": inferred_market,
                 "regime_at_claim": (
                     video.market_regime.regime_label
                     if video.market_regime is not None

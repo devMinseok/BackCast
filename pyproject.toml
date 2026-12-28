@@ -33,6 +33,7 @@ classifiers = [
 dependencies = [
     "jinja2>=3.1.4",
     "litellm>=1.55.0",
+    "mcp>=2.0.0",
     "pydantic>=2.9.0",
     "pydantic-settings>=2.6.0",
     "pyyaml>=6.0.2",
@@ -57,6 +58,7 @@ backcast = "backcast.cli.app:main"
 
 [project.entry-points."backcast.market_providers"]
 us_yahoo = "backcast.market.providers.yahoo:YahooFinanceProvider"
+kr_yahoo = "backcast.market.providers.kr_yahoo:KoreaYahooProvider"
 
 [project.urls]
 Homepage = "https://github.com/devMinseok/BackCast"
@@ -89,6 +91,7 @@ module = [
     "yt_dlp.*",
     "youtube_transcript_api.*",
     "litellm.*",
+    "mcp.*",
 ]
 ignore_missing_imports = true
 
